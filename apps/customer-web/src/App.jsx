@@ -76,6 +76,7 @@ export default function App() {
                   <Routes>
                     <Route path="/" element={<Home />} />
                     <Route path="/menu" element={<Menu />} />
+                    <Route path="/menu-book" element={<Menu initialView="book" />} />
                     <Route path="/cart" element={<Cart />} />
                     <Route path="/checkout" element={<Checkout />} />
                     <Route path="/order/:orderId" element={<OrderTracking />} />

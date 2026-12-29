@@ -2,14 +2,31 @@
 // Zomato-inspired: shimmer skeletons, staggered card reveal,
 // lazy image loading, animated toast, spring hover effects.
 
-import React, { useState, useEffect, useMemo, useCallback, memo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, memo, useRef, Suspense } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Search, Plus, Minus, ShoppingCart, Check, RefreshCw, AlertCircle } from 'lucide-react';
+import { Search, Plus, Minus, ShoppingCart, Check, RefreshCw, AlertCircle, LayoutGrid, BookOpen } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import api from '../lib/api.js';
 import { useCart } from '../context/CartContext.jsx';
 import SkeletonCard from '../components/SkeletonCard.jsx';
 import LazyImage from '../components/LazyImage.jsx';
+
+const MenuBook = React.lazy(() => import('../components/menu-book/MenuBook.jsx'));
+
+function BookModeFallback() {
+  return (
+    <div className="w-full max-w-[500px] mx-auto px-3 sm:px-4 py-4">
+      <div className="rounded-r-2xl rounded-l-md border border-[#16291E] bg-[#203B2C] p-6 sm:p-8 shadow-lg">
+        <div className="rounded-xl border border-[#F4A300]/35 px-6 py-12 flex flex-col items-center text-center gap-4">
+          <div className="w-16 h-16 rounded-2xl bg-white/10 animate-pulse" />
+          <div className="h-4 w-32 rounded-full bg-white/15 animate-pulse" />
+          <div className="h-8 w-52 rounded-lg bg-white/15 animate-pulse" />
+          <div className="h-10 w-48 rounded-full bg-[#E94B18]/40 animate-pulse mt-2" />
+        </div>
+      </div>
+    </div>
+  );
+}
 
 // ── Veg indicator ──
 function VegDot() {
@@ -214,8 +231,8 @@ const MenuItemCard = memo(function MenuItemCard({ item, onAdd }) {
 });
 
 // ── Main Menu Page (Client-Side Instant 0ms Filter & Search) ──
-export default function Menu() {
-  const [searchParams] = useSearchParams();
+export default function Menu({ initialView = 'grid' }) {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [allItems, setAllItems] = useState([]);
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -227,6 +244,21 @@ export default function Menu() {
   const { addItem, businessId, setBusinessId, businessConfig } = useCart();
   const [toast, setToast] = useState('');
   const bId = businessId || searchParams.get('businessId') || '';
+
+  const viewParam = searchParams.get('view');
+  const viewMode =
+    viewParam === 'book'
+      ? 'book'
+      : viewParam === 'grid'
+        ? 'grid'
+        : initialView === 'book'
+          ? 'book'
+          : 'grid';
+
+  const toastTimerRef = useRef(null);
+  const allItemsCountRef = useRef(0);
+  allItemsCountRef.current = allItems.length;
+  const loadSeqRef = useRef(0);
 
   // Synchronize category selection from URL params
   useEffect(() => {
@@ -283,60 +315,89 @@ export default function Menu() {
     return { isOpen: true };
   }, [businessConfig]);
 
-  // Load catalog ONCE from SWR cache or network (Zero repeat network calls on search/filter)
-  useEffect(() => {
-    let isMounted = true;
-    async function loadCatalog() {
-      if (allItems.length === 0) setLoading(true);
-      setFetchError(null);
+  // Load catalog ONCE from SWR cache or network (Zero repeat network calls on search/filter/book flips)
+  const loadCatalog = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
+    if (allItemsCountRef.current === 0) setLoading(true);
+    setFetchError(null);
 
-      const timer = setTimeout(() => {
-        if (isMounted && allItems.length === 0) setSlowLoadWarning(true);
-      }, 3500);
+    const timer = setTimeout(() => {
+      if (loadSeqRef.current === seq && allItemsCountRef.current === 0) {
+        setSlowLoadWarning(true);
+      }
+    }, 3500);
 
-      try {
-        const [catData, menuData] = await Promise.all([
-          api.getCategories(bId).catch(() => []),
-          api.getMenu(bId, 'availableOnly=true'),
-        ]);
+    try {
+      const [catData, menuData] = await Promise.all([
+        api.getCategories(bId).catch(() => []),
+        api.getMenu(bId, 'availableOnly=true'),
+      ]);
 
-        if (!isMounted) return;
-        if (Array.isArray(catData)) setCategories(catData);
+      if (loadSeqRef.current !== seq) return;
+      if (Array.isArray(catData)) setCategories(catData);
 
-        const rawList = menuData?.items || (Array.isArray(menuData) ? menuData : []);
-        // Only show active, available items (discontinued items strictly excluded from active menu)
-        const activeList = rawList.filter(item => item.isAvailable !== false);
-        setAllItems(activeList);
+      const rawList = menuData?.items || (Array.isArray(menuData) ? menuData : []);
+      // Only show active, available items (discontinued items strictly excluded from active menu)
+      const activeList = rawList.filter(item => item.isAvailable !== false);
+      setAllItems(activeList);
 
-        if (Array.isArray(catData)) {
-          // Only show categories that have active items (discontinued categories like COMBOS are hidden)
-          const activeCats = catData.filter(cat =>
-            activeList.some(item => item.categoryId === cat.id || item.category?.id === cat.id || item.category?.name?.toLowerCase() === cat.name.toLowerCase())
-          );
-          setCategories(activeCats.length > 0 ? activeCats : catData);
-        }
+      if (Array.isArray(catData)) {
+        // Only show categories that have active items (discontinued categories like COMBOS are hidden)
+        const activeCats = catData.filter(cat =>
+          activeList.some(item => item.categoryId === cat.id || item.category?.id === cat.id || item.category?.name?.toLowerCase() === cat.name.toLowerCase())
+        );
+        setCategories(activeCats.length > 0 ? activeCats : catData);
+      }
 
-        if (menuData?.businessId && setBusinessId && !businessId) {
-          setBusinessId(menuData.businessId);
-          localStorage.setItem('cafeos_businessId', menuData.businessId);
-        }
-      } catch (err) {
-        if (isMounted) {
-          console.error('Failed to load menu catalog:', err);
-          setFetchError(err.message || 'Could not load menu items from server');
-        }
-      } finally {
-        clearTimeout(timer);
-        if (isMounted) {
-          setSlowLoadWarning(false);
-          setLoading(false);
-        }
+      if (menuData?.businessId && setBusinessId && !businessId) {
+        setBusinessId(menuData.businessId);
+        localStorage.setItem('cafeos_businessId', menuData.businessId);
+      }
+    } catch (err) {
+      if (loadSeqRef.current === seq) {
+        console.error('Failed to load menu catalog:', err);
+        setFetchError(err.message || 'Could not load menu items from server');
+      }
+    } finally {
+      clearTimeout(timer);
+      if (loadSeqRef.current === seq) {
+        setSlowLoadWarning(false);
+        setLoading(false);
       }
     }
+  }, [bId, businessId, setBusinessId]);
 
+  useEffect(() => {
     loadCatalog();
-    return () => { isMounted = false; };
-  }, [bId]);
+    return () => {
+      loadSeqRef.current += 1;
+    };
+  }, [loadCatalog]);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
+  const handleViewModeChange = (nextMode) => {
+    if (nextMode === viewMode) return;
+    const nextParams = new URLSearchParams(searchParams);
+    if (nextMode === 'book') {
+      if (initialView === 'book') {
+        nextParams.delete('view');
+      } else {
+        nextParams.set('view', 'book');
+      }
+    } else {
+      if (initialView === 'book') {
+        nextParams.set('view', 'grid');
+      } else {
+        nextParams.delete('view');
+      }
+    }
+    setSearchParams(nextParams, { replace: true });
+  };
 
   // Client-Side Instant 0ms Filter & Sort (Instant responsiveness on typing and clicking)
   const filteredItems = useMemo(() => {
@@ -377,19 +438,61 @@ export default function Menu() {
   const handleAdd = useCallback((item, qty, addOns) => {
     addItem(item, qty, addOns);
     setToast(`${item.name} added to cart!`);
-    setTimeout(() => setToast(''), 2500);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToast(''), 2500);
   }, [addItem]);
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
       {/* Header */}
-      <div className="mb-6">
-        <h1 className="text-2xl md:text-3xl font-heading font-bold text-text-primary mb-1">
-          Our Menu
-        </h1>
-        <p className="text-text-secondary text-sm">
-          Freshly prepared 100% vegetarian bites and beverages.
-        </p>
+      <div className="mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <h1 className="text-2xl md:text-3xl font-heading font-bold text-text-primary mb-1">
+            Our Menu
+          </h1>
+          <p className="text-text-secondary text-sm">
+            Freshly prepared 100% vegetarian bites and beverages.
+          </p>
+        </div>
+
+        {/* Classic Grid / Menu Book Toggle Pill */}
+        <div
+          role="group"
+          aria-label="Menu view mode"
+          className="inline-flex items-center self-start sm:self-auto p-1 rounded-full bg-[#F8F3E9] border border-[#E9DFD0] shadow-2xs"
+        >
+          <button
+            type="button"
+            onClick={() => handleViewModeChange('grid')}
+            aria-pressed={viewMode === 'grid'}
+            className={`min-h-[38px] px-3.5 py-1.5 rounded-full text-xs font-body font-bold inline-flex items-center gap-1.5 transition-all duration-200 whitespace-nowrap ${
+              viewMode === 'grid'
+                ? 'bg-[#E94B18] text-white shadow-xs'
+                : 'text-[#3A2618] hover:text-[#E94B18]'
+            }`}
+          >
+            <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
+            <span>Classic Grid</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleViewModeChange('book')}
+            aria-pressed={viewMode === 'book'}
+            className={`min-h-[38px] px-3.5 py-1.5 rounded-full text-xs font-body font-bold inline-flex items-center gap-1.5 transition-all duration-200 whitespace-nowrap ${
+              viewMode === 'book'
+                ? 'bg-[#203B2C] text-[#FFFDF9] shadow-xs ring-1 ring-inset ring-[#F4A300]/35'
+                : 'text-[#3A2618] hover:text-[#203B2C]'
+            }`}
+          >
+            <BookOpen
+              className={`w-3.5 h-3.5 shrink-0 ${
+                viewMode === 'book' ? 'text-[#F4A300]' : 'text-[#203B2C]/75'
+              }`}
+            />
+            <span>Menu Book</span>
+          </button>
+        </div>
       </div>
 
       {/* Store Closed / Paused Notice */}
@@ -430,7 +533,7 @@ export default function Menu() {
       )}
 
       {/* Connection Error with Retry Button */}
-      {fetchError && !loading && items.length === 0 && (
+      {fetchError && !loading && allItems.length === 0 && (
         <div className="text-center py-10 px-4 rounded-2xl bg-red-50/60 border border-red-200 mb-6">
           <AlertCircle className="w-10 h-10 text-red-500 mx-auto mb-2.5" />
           <h3 className="text-base font-heading font-bold text-red-900 mb-1">
@@ -440,10 +543,7 @@ export default function Menu() {
             {fetchError}. If the backend just woke up, please click retry below.
           </p>
           <button
-            onClick={() => {
-              loadCategories();
-              loadMenu();
-            }}
+            onClick={loadCatalog}
             className="btn-primary inline-flex items-center gap-2 px-5 py-2.5 text-xs font-bold rounded-xl"
           >
             <RefreshCw className="w-3.5 h-3.5" />
@@ -460,7 +560,7 @@ export default function Menu() {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 20, scale: 0.9 }}
             transition={{ type: 'spring', stiffness: 400, damping: 25 }}
-            className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50
+            className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-50 max-w-[calc(100vw-2rem)]
                        bg-text-primary text-white px-5 py-3 rounded-xl shadow-elevated
                        font-medium text-sm flex items-center gap-2 backdrop-blur-sm"
           >
@@ -472,20 +572,39 @@ export default function Menu() {
         )}
       </AnimatePresence>
 
-      {/* Filters */}
-      <div className="flex flex-wrap items-center gap-2.5 mb-5 p-3 bg-bg-surface rounded-xl border border-border-subtle/50">
-        {/* Search */}
-        <div className="relative w-full sm:w-auto sm:flex-1 min-w-[180px]">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-text-secondary" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && loadMenu()}
-            placeholder="Search dishes..."
-            className="input-field pl-10 py-2 text-sm w-full"
-          />
-        </div>
+      {viewMode === 'book' ? (
+        !(fetchError && !loading && allItems.length === 0) && (
+          <Suspense fallback={<BookModeFallback />}>
+            <MenuBook
+              initialCategory={selectedCategory}
+              items={allItems}
+              categories={categories}
+              loading={loading}
+              error={fetchError}
+              onRetry={loadCatalog}
+              storeStatus={storeStatus}
+              onAddToOrder={handleAdd}
+              showStoreBanner={false}
+              showToast={false}
+              className="px-0 sm:px-0 py-0 sm:py-2"
+            />
+          </Suspense>
+        )
+      ) : (
+        <>
+          {/* Filters */}
+          <div className="flex flex-wrap items-center gap-2.5 mb-5 p-3 bg-bg-surface rounded-xl border border-border-subtle/50">
+            {/* Search */}
+            <div className="relative w-full sm:w-auto sm:flex-1 min-w-[180px]">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-text-secondary" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search dishes..."
+                className="input-field pl-10 py-2 text-sm w-full"
+              />
+            </div>
 
         <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
           {/* Category dropdown */}
@@ -573,6 +692,8 @@ export default function Menu() {
             <MenuItemCard key={item.id} item={item} onAdd={handleAdd} />
           ))}
         </div>
+      )}
+        </>
       )}
     </div>
   );

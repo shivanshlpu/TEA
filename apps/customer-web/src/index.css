@@ -120,6 +120,98 @@
   }
 }
 
+/* ── Menu Book Realistic Paper, 3D Flip & Print Utilities ── */
+@layer utilities {
+  .book-perspective {
+    perspective: 1800px;
+  }
+
+  .book-perspective-sm {
+    perspective: 1100px;
+  }
+
+  .preserve-3d {
+    transform-style: preserve-3d;
+  }
+
+  .backface-hidden {
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
+  }
+
+  .book-paper-surface {
+    background-color: #FFFDF9;
+    background-image:
+      radial-gradient(rgba(58, 38, 24, 0.025) 1px, transparent 0),
+      linear-gradient(180deg, #FFFDF9 0%, #F8F3E9 100%);
+    background-size: 16px 16px, 100% 100%;
+  }
+
+  .book-parchment-warm {
+    background-color: #F8F3E9;
+    background-image:
+      radial-gradient(rgba(58, 38, 24, 0.03) 1px, transparent 0),
+      linear-gradient(165deg, #FBF7EE 0%, #F5EDE0 100%);
+    background-size: 14px 14px, 100% 100%;
+  }
+
+  .book-cover-cloth {
+    background-color: #203B2C;
+    background-image:
+      repeating-linear-gradient(
+        45deg,
+        rgba(255, 253, 249, 0.015) 0px,
+        rgba(255, 253, 249, 0.015) 1px,
+        transparent 1px,
+        transparent 4px
+      ),
+      radial-gradient(circle at 55% 32%, rgba(44, 81, 60, 0.55) 0%, rgba(22, 41, 30, 0.92) 100%);
+  }
+
+  .book-spine-gutter-left {
+    background: linear-gradient(
+      to left,
+      rgba(58, 38, 24, 0.13) 0%,
+      rgba(58, 38, 24, 0.05) 38%,
+      rgba(58, 38, 24, 0.01) 72%,
+      transparent 100%
+    );
+  }
+
+  .book-spine-gutter-right {
+    background: linear-gradient(
+      to right,
+      rgba(58, 38, 24, 0.13) 0%,
+      rgba(58, 38, 24, 0.05) 38%,
+      rgba(58, 38, 24, 0.01) 72%,
+      transparent 100%
+    );
+  }
+
+  .book-page-stack-right {
+    box-shadow:
+      3px 2px 0 0 #FFFDF9,
+      4px 2px 0 0 #E9DFD0,
+      7px 4px 0 0 #F8F3E9,
+      8px 4px 0 0 #DFD2BE,
+      11px 6px 0 0 #F3EAD9,
+      18px 20px 38px -10px rgba(22, 41, 30, 0.42);
+  }
+
+  .book-spread-shadow {
+    box-shadow:
+      0 18px 44px -10px rgba(58, 38, 24, 0.14),
+      0 6px 16px -4px rgba(32, 59, 44, 0.08);
+  }
+
+  .book-dotted-leader {
+    flex: 1 1 0%;
+    min-width: 12px;
+    border-bottom: 1.5px dotted rgba(116, 106, 96, 0.5);
+    transform: translateY(-3px);
+  }
+}
+
 /* ── High-Fidelity Professional Print Styles ── */
 @media print {
   @page {
